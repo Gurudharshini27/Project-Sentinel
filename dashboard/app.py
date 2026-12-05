@@ -25,7 +25,10 @@ from api_client import (
     heal_system
 )
 
-BACKEND_URL = "http://127.0.0.1:8000"
+# CLOUD BACKEND
+BACKEND_URL = "https://project-sentinel-api-pjs4.onrender.com"
+
+# LOCAL CONTROLLED DEMO SERVICE
 DEMO_SERVICE_URL = "http://127.0.0.1:9001"
 
 RECOVERY_ACTIONS = {
@@ -44,7 +47,7 @@ def api_post(endpoint, data=None):
         response = requests.post(
             f"{BACKEND_URL}/{endpoint}",
             json=data,
-            timeout=5
+            timeout=30
         )
 
         response.raise_for_status()
@@ -151,8 +154,6 @@ if "cpu" not in st.session_state:
     st.session_state.demo_recovery_result = None
 
 
-# Ensure new session state exists for existing sessions
-
 if "demo_recovery_result" not in st.session_state:
     st.session_state.demo_recovery_result = None
 
@@ -210,7 +211,7 @@ else:
     st.sidebar.error("Backend Offline")
 
     st.sidebar.caption(
-        "Start backend: py -m uvicorn backend.main:app --reload"
+        "Check your Render backend URL and deployment."
     )
 
 
@@ -707,13 +708,11 @@ def live_dashboard(mode):
             "approve recovery, execute it, and verify application health."
         )
 
-        # Check demo application status
-
         try:
 
             demo_health = requests.get(
                 f"{DEMO_SERVICE_URL}/health",
-                timeout=3
+                timeout=5
             )
 
             if demo_health.status_code == 200:
@@ -749,7 +748,7 @@ def live_dashboard(mode):
 
                 response = requests.post(
                     f"{DEMO_SERVICE_URL}/simulate-failure",
-                    timeout=3
+                    timeout=5
                 )
 
                 response.raise_for_status()
