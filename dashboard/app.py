@@ -25,7 +25,11 @@ from api_client import (
     heal_system
 )
 
-BACKEND_URL = "http://127.0.0.1:8000"
+# CLOUD BACKEND
+BACKEND_URL = "https://project-sentinel-api-pjs4.onrender.com"
+
+# LOCAL CONTROLLED DEMO SERVICE
+DEMO_SERVICE_URL = "http://127.0.0.1:9001"
 
 RECOVERY_ACTIONS = {
     "restart_worker_service": "Restart Worker Service",
@@ -43,12 +47,15 @@ def api_post(endpoint, data=None):
         response = requests.post(
             f"{BACKEND_URL}/{endpoint}",
             json=data,
-            timeout=5
+            timeout=30
         )
+
         response.raise_for_status()
+
         return response.json()
 
     except requests.RequestException as error:
+
         return {"error": str(error)}
 
 
@@ -62,6 +69,14 @@ def create_recovery_plan(action):
 
 def approve_recovery(action):
     return api_post("approve-recovery", {"action": action})
+
+
+def recover_demo_service():
+
+    return api_post(
+        "demo-recovery",
+        {"approved": True}
+    )
 
 
 def verify_recovery(before_metrics, after_metrics):
@@ -136,6 +151,11 @@ if "cpu" not in st.session_state:
     st.session_state.approval_result = None
     st.session_state.verification_result = None
     st.session_state.before_metrics = None
+    st.session_state.demo_recovery_result = None
+
+
+if "demo_recovery_result" not in st.session_state:
+    st.session_state.demo_recovery_result = None
 
 
 # ---------------- SIDEBAR ----------------
@@ -191,7 +211,7 @@ else:
     st.sidebar.error("Backend Offline")
 
     st.sidebar.caption(
-        "Start backend: py -m uvicorn backend.main:app --reload"
+        "Check your Render backend URL and deployment."
     )
 
 
@@ -462,7 +482,6 @@ def live_dashboard(mode):
 
                     if st.session_state.status == "Unhealthy":
 
-                        # Save metrics before demo recovery
                         st.session_state.before_metrics = {
                             "cpu": st.session_state.cpu,
                             "memory": st.session_state.memory,
@@ -676,8 +695,143 @@ def live_dashboard(mode):
 
         st.warning(
             "Human approval is required. "
-            "No operating-system recovery command is executed."
+            "The controlled self-healing demo only operates on "
+            "the separate demo application."
         )
+
+        # -------- CONTROLLED SELF-HEALING DEMO --------
+
+        st.markdown("### 🛡️ Controlled Self-Healing Demo")
+
+        st.write(
+            "Simulate a failure in a separate demo application, "
+            "approve recovery, execute it, and verify application health."
+        )
+
+        try:
+
+            demo_health = requests.get(
+                f"{DEMO_SERVICE_URL}/health",
+                timeout=5
+            )
+
+            if demo_health.status_code == 200:
+
+                st.success("Demo Application: HEALTHY")
+
+            elif demo_health.status_code == 503:
+
+                st.error("Demo Application: UNHEALTHY")
+
+            else:
+
+                st.warning(
+                    f"Unexpected demo application response: "
+                    f"{demo_health.status_code}"
+                )
+
+        except requests.RequestException:
+
+            st.error(
+                "Demo application is offline. "
+                "Start the server on port 9001."
+            )
+
+        # Simulate failure
+
+        if st.button(
+            "🚨 Simulate Demo Application Failure",
+            use_container_width=True
+        ):
+
+            try:
+
+                response = requests.post(
+                    f"{DEMO_SERVICE_URL}/simulate-failure",
+                    timeout=5
+                )
+
+                response.raise_for_status()
+
+                st.session_state.demo_recovery_result = None
+
+                st.success("Demo application failure simulated!")
+
+                st.rerun()
+
+            except requests.RequestException as error:
+
+                st.error(
+                    f"Failure simulation failed: {error}"
+                )
+
+        st.divider()
+
+        # Human approval
+
+        st.markdown("#### Human Approval")
+
+        approved = st.checkbox(
+            "I approve recovery of the controlled demo application.",
+            key="demo_recovery_approved"
+        )
+
+        if st.button(
+            "✅ Approve and Execute Self-Healing",
+            disabled=not approved,
+            use_container_width=True
+        ):
+
+            with st.spinner(
+                "Executing approved recovery and verifying health..."
+            ):
+
+                result = recover_demo_service()
+
+                st.session_state.demo_recovery_result = result
+
+        # Display recovery result
+
+        result = st.session_state.demo_recovery_result
+
+        if result:
+
+            st.markdown("#### Recovery Execution Result")
+
+            if result.get("error"):
+
+                st.error(result["error"])
+
+            elif result.get("verified"):
+
+                st.success("SELF-HEALING SUCCESSFUL!")
+
+                st.write(
+                    "Recovery executed:",
+                    result.get("recovery_executed")
+                )
+
+                st.write(
+                    "Health verified:",
+                    result.get("verified")
+                )
+
+                st.info(result.get("message"))
+
+            else:
+
+                st.error(
+                    result.get(
+                        "message",
+                        "Recovery could not be verified."
+                    )
+                )
+
+        st.divider()
+
+        # -------- EXISTING RECOVERY PLANNING --------
+
+        st.markdown("### Smart Recovery Planning")
 
         recommended_action = suggest_recovery_action()
 
@@ -713,13 +867,13 @@ def live_dashboard(mode):
 
             else:
 
-                st.error(plan.get("message", "Plan creation failed."))
+                st.error(
+                    plan.get("message", "Plan creation failed.")
+                )
 
         plan = st.session_state.recovery_plan
 
         if plan:
-
-            st.divider()
 
             st.markdown("### Recovery Plan Details")
 
@@ -761,7 +915,9 @@ def live_dashboard(mode):
 
                 else:
 
-                    st.error(approval.get("message", "Approval failed."))
+                    st.error(
+                        approval.get("message", "Approval failed.")
+                    )
 
             approval = st.session_state.approval_result
 
@@ -795,7 +951,9 @@ def live_dashboard(mode):
 
         if before:
 
-            st.success("Before-recovery metrics captured from Demo Mode.")
+            st.success(
+                "Before-recovery metrics captured from Demo Mode."
+            )
 
             st.markdown("### Before Recovery")
 
@@ -846,13 +1004,19 @@ def live_dashboard(mode):
 
                 if verification.get("verified"):
 
-                    st.success("✅ Recovery Verified Successfully!")
+                    st.success(
+                        "✅ Recovery Verified Successfully!"
+                    )
 
                 else:
 
-                    st.warning("⚠️ Recovery Not Fully Verified.")
+                    st.warning(
+                        "⚠️ Recovery Not Fully Verified."
+                    )
 
-                improvements = verification.get("improvements", {})
+                improvements = verification.get(
+                    "improvements", {}
+                )
 
                 for metric, details in improvements.items():
 
@@ -866,7 +1030,9 @@ def live_dashboard(mode):
                         st.success(f"{metric.upper()} improved.")
 
                     else:
-                        st.warning(f"{metric.upper()} did not improve.")
+                        st.warning(
+                            f"{metric.upper()} did not improve."
+                        )
 
                 st.info(verification.get("message", ""))
 
@@ -879,8 +1045,8 @@ def live_dashboard(mode):
             )
 
             st.write(
-                "The verification feature currently uses "
-                "the Demo Mode recovery workflow."
+                "This verification feature uses the "
+                "Demo Mode recovery workflow."
             )
 
     # -------- FOOTER --------

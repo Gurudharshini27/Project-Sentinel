@@ -1,10 +1,12 @@
 
-from fastapi import FastAPI
-from pydantic import BaseModel
+import requests
 import sqlite3
 
 from pathlib import Path
 from datetime import datetime
+
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel
 
 from backend.anomaly_detector import detect_anomalies
 
@@ -19,6 +21,8 @@ from backend.recovery_manager import (
 app = FastAPI(title="Project Sentinel API")
 
 DATABASE = Path(__file__).resolve().parent.parent / "sentinel.db"
+
+DEMO_SERVICE_URL = "http://127.0.0.1:9001"
 
 
 # ---------------- SYSTEM STATE ----------------
@@ -44,6 +48,10 @@ class RecoveryRequest(BaseModel):
 class VerificationRequest(BaseModel):
     before_metrics: dict
     after_metrics: dict
+
+
+class DemoRecoveryRequest(BaseModel):
+    approved: bool = False
 
 
 # ---------------- DATABASE ----------------
@@ -284,6 +292,91 @@ def approve_recovery(request: RecoveryRequest):
             "No operating-system recovery command was executed."
         )
     }
+
+
+# ---------------- CONTROLLED DEMO SELF-HEALING ----------------
+
+@app.post("/demo-recovery")
+def demo_recovery(request: DemoRecoveryRequest):
+
+    if not request.approved:
+
+        raise HTTPException(
+            status_code=403,
+            detail="Human approval is required."
+        )
+
+    try:
+
+        # Check demo application health
+
+        health_response = requests.get(
+            f"{DEMO_SERVICE_URL}/health",
+            timeout=5
+        )
+
+        if health_response.status_code == 200:
+
+            return {
+                "success": True,
+                "message": "Demo application is already healthy.",
+                "recovery_executed": False,
+                "verified": True
+            }
+
+        if health_response.status_code != 503:
+
+            raise HTTPException(
+                status_code=502,
+                detail="Unexpected demo application response."
+            )
+
+        # Execute approved recovery
+
+        recovery_response = requests.post(
+            f"{DEMO_SERVICE_URL}/recover",
+            timeout=5
+        )
+
+        recovery_response.raise_for_status()
+
+        # Verify application after recovery
+
+        verification_response = requests.get(
+            f"{DEMO_SERVICE_URL}/health",
+            timeout=5
+        )
+
+        verified = verification_response.status_code == 200
+
+        save_incident(
+            "Demo application recovery executed",
+            "Verified" if verified else "Not Verified"
+        )
+
+        return {
+            "success": True,
+            "recovery_executed": True,
+            "verified": verified,
+            "recovery_result": recovery_response.json(),
+            "message": (
+                "Demo application recovered successfully."
+                if verified
+                else "Recovery executed but health verification failed."
+            )
+        }
+
+    except requests.RequestException as error:
+
+        save_incident(
+            "Demo application recovery failed: " + str(error),
+            "Failed"
+        )
+
+        raise HTTPException(
+            status_code=503,
+            detail="Could not communicate with the demo application."
+        )
 
 
 # ---------------- RECOVERY VERIFICATION ----------------
