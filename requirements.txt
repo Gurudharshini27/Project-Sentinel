@@ -1,0 +1,13 @@
+
+streamlit
+pandas
+requests
+psutil
+python-dotenv
+pydantic
+google-genai
+fastapi
+uvicorn
+pytest
+pytest-cov
+httpx
