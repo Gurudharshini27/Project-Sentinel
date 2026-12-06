@@ -1,29 +1,24 @@
 
 import psutil
+import os
 from datetime import datetime
 
 
 def get_system_metrics():
+
+    # CPU usage
     cpu = psutil.cpu_percent(interval=1)
 
-    memory = psutil.virtual_memory()
+    # Memory usage
+    memory = psutil.virtual_memory().percent
 
-    disk = psutil.disk_usage("C:\\")
+    # Cross-platform disk usage
+    disk_path = os.path.abspath(os.sep)
+    disk = psutil.disk_usage(disk_path).percent
 
     return {
         "cpu": cpu,
-        "memory": memory.percent,
-        "disk": disk.percent,
+        "memory": memory,
+        "disk": disk,
         "timestamp": datetime.now().strftime("%H:%M:%S")
     }
-
-
-if __name__ == "__main__":
-    metrics = get_system_metrics()
-
-    print("PROJECT SENTINEL - SYSTEM MONITOR")
-    print("---------------------------------")
-    print("CPU Usage:", metrics["cpu"], "%")
-    print("Memory Usage:", metrics["memory"], "%")
-    print("Disk Usage:", metrics["disk"], "%")
-    print("Time:", metrics["timestamp"])
