@@ -1,4 +1,5 @@
 
+import os
 import requests
 import sqlite3
 
@@ -22,7 +23,13 @@ app = FastAPI(title="Project Sentinel API")
 
 DATABASE = Path(__file__).resolve().parent.parent / "sentinel.db"
 
-DEMO_SERVICE_URL = "http://127.0.0.1:9001"
+# Local URL is used on your laptop.
+# Render uses the environment variable.
+
+DEMO_SERVICE_URL = os.getenv(
+    "DEMO_SERVICE_URL",
+    "http://127.0.0.1:9001"
+).rstrip("/")
 
 
 # ---------------- SYSTEM STATE ----------------
@@ -308,11 +315,12 @@ def demo_recovery(request: DemoRecoveryRequest):
 
     try:
 
-        # Check demo application health
+        # STEP 1: Check demo application health.
+        # Longer timeout allows Render free service to wake up.
 
         health_response = requests.get(
             f"{DEMO_SERVICE_URL}/health",
-            timeout=5
+            timeout=90
         )
 
         if health_response.status_code == 200:
@@ -328,23 +336,26 @@ def demo_recovery(request: DemoRecoveryRequest):
 
             raise HTTPException(
                 status_code=502,
-                detail="Unexpected demo application response."
+                detail=(
+                    "Unexpected demo application response: "
+                    + str(health_response.status_code)
+                )
             )
 
-        # Execute approved recovery
+        # STEP 2: Execute approved recovery.
 
         recovery_response = requests.post(
             f"{DEMO_SERVICE_URL}/recover",
-            timeout=5
+            timeout=30
         )
 
         recovery_response.raise_for_status()
 
-        # Verify application after recovery
+        # STEP 3: Verify recovery.
 
         verification_response = requests.get(
             f"{DEMO_SERVICE_URL}/health",
-            timeout=5
+            timeout=30
         )
 
         verified = verification_response.status_code == 200
@@ -375,7 +386,11 @@ def demo_recovery(request: DemoRecoveryRequest):
 
         raise HTTPException(
             status_code=503,
-            detail="Could not communicate with the demo application."
+            detail=(
+                "Could not communicate with the demo application. "
+                "Check the demo service URL and Render deployment. "
+                "Error: " + str(error)
+            )
         )
 
 
