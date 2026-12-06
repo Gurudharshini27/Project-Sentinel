@@ -25,11 +25,13 @@ from api_client import (
     heal_system
 )
 
-# CLOUD BACKEND
+# ---------------- CLOUD CONNECTION ----------------
+
 BACKEND_URL = "https://project-sentinel-api-pjs4.onrender.com"
 
-# LOCAL CONTROLLED DEMO SERVICE
-DEMO_SERVICE_URL = "http://127.0.0.1:9001"
+DEMO_SERVICE_URL = "https://project-sentinel-demo.onrender.com"
+
+REQUEST_TIMEOUT = 120
 
 RECOVERY_ACTIONS = {
     "restart_worker_service": "Restart Worker Service",
@@ -47,7 +49,7 @@ def api_post(endpoint, data=None):
         response = requests.post(
             f"{BACKEND_URL}/{endpoint}",
             json=data,
-            timeout=30
+            timeout=REQUEST_TIMEOUT
         )
 
         response.raise_for_status()
@@ -72,7 +74,6 @@ def approve_recovery(action):
 
 
 def recover_demo_service():
-
     return api_post(
         "demo-recovery",
         {"approved": True}
@@ -712,7 +713,7 @@ def live_dashboard(mode):
 
             demo_health = requests.get(
                 f"{DEMO_SERVICE_URL}/health",
-                timeout=5
+                timeout=REQUEST_TIMEOUT
             )
 
             if demo_health.status_code == 200:
@@ -730,11 +731,10 @@ def live_dashboard(mode):
                     f"{demo_health.status_code}"
                 )
 
-        except requests.RequestException:
+        except requests.RequestException as error:
 
             st.error(
-                "Demo application is offline. "
-                "Start the server on port 9001."
+                f"Demo application connection failed: {error}"
             )
 
         # Simulate failure
@@ -748,7 +748,7 @@ def live_dashboard(mode):
 
                 response = requests.post(
                     f"{DEMO_SERVICE_URL}/simulate-failure",
-                    timeout=5
+                    timeout=REQUEST_TIMEOUT
                 )
 
                 response.raise_for_status()
